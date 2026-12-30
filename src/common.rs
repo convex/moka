@@ -64,6 +64,8 @@ impl PartialEq<usize> for CacheRegion {
     }
 }
 
+pub(crate) const DEFAULT_NUM_TABLE_SEGMENTS: usize = 64;
+
 #[derive(Clone, Debug)]
 pub(crate) struct HousekeeperConfig {
     /// The timeout duration for the `run_pending_tasks` method. This is a safe-guard
@@ -81,6 +83,11 @@ pub(crate) struct HousekeeperConfig {
     /// The batch size of entries to be processed by each internal eviction method.
     /// Default: `EVICTION_BATCH_SIZE`.
     pub(crate) eviction_batch_size: u32,
+    /// The number of segments in the hash table that holds the entries. Must be a
+    /// power of two. `future::Cache` always uses the default.
+    ///
+    /// Default: `DEFAULT_NUM_TABLE_SEGMENTS`.
+    pub(crate) num_table_segments: usize,
 }
 
 impl Default for HousekeeperConfig {
@@ -91,6 +98,7 @@ impl Default for HousekeeperConfig {
             ),
             max_log_sync_repeats: DEFAULT_MAX_LOG_SYNC_REPEATS as u32,
             eviction_batch_size: DEFAULT_EVICTION_BATCH_SIZE,
+            num_table_segments: DEFAULT_NUM_TABLE_SEGMENTS,
         }
     }
 }
@@ -109,6 +117,7 @@ impl HousekeeperConfig {
             max_log_sync_repeats: max_log_sync_repeats
                 .unwrap_or(DEFAULT_MAX_LOG_SYNC_REPEATS as u32),
             eviction_batch_size: eviction_batch_size.unwrap_or(DEFAULT_EVICTION_BATCH_SIZE),
+            num_table_segments: DEFAULT_NUM_TABLE_SEGMENTS,
         }
     }
 }

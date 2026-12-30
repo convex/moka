@@ -173,6 +173,7 @@ where
             expiration_policy,
             invalidator_enabled,
             clock,
+            housekeeper_config.num_table_segments,
         ));
 
         Self {
@@ -1023,6 +1024,7 @@ where
         expiration_policy: ExpirationPolicy<K, V>,
         invalidator_enabled: bool,
         clock: Clock,
+        num_table_segments: usize,
     ) -> Self {
         // TODO: Calculate the number of segments based on the max capacity and the
         // number of CPUs.
@@ -1032,7 +1034,7 @@ where
             let ic = initial_capacity
                 .map(|cap| cap + WRITE_LOG_CH_SIZE)
                 .unwrap_or_default();
-            (64, ic)
+            (num_table_segments, ic)
         };
         #[cfg(not(feature = "shuttle-testing"))]
         let cache = crate::cht::SegmentedHashMap::with_num_segments_capacity_and_hasher(

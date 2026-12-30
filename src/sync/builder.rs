@@ -490,6 +490,39 @@ impl<K, V, C> CacheBuilder<K, V, C> {
         builder
     }
 
+    /// Sets the number of segments in the hash table that holds the entries. The
+    /// default is 64.
+    ///
+    /// Unlike [`segments`][segments], this keeps a single cache: capacity, eviction
+    /// and maintenance stay cache-wide.
+    ///
+    /// Each segment is rebuilt separately, after enough removals or when it runs out
+    /// of room. A rebuild can block every thread that uses the segment, for a time
+    /// proportional to its size, so a large cache with frequent removals needs more
+    /// segments to keep these pauses short.
+    ///
+    /// A segment costs 16 bytes until it is first used. The first insertion, lookup
+    /// (even a miss) or iteration that reaches it allocates a table of at least 128
+    /// slots, about 1.1 KB on 64-bit targets, and the segment keeps a table until the
+    /// cache is dropped. So a cache that sees many distinct keys ends up with a table
+    /// in every segment, however few entries it holds.
+    ///
+    /// For a `SegmentedCache`, this applies to each of its internal caches.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `num_table_segments` is not a power of two.
+    ///
+    /// [segments]: #method.segments
+    pub fn num_table_segments(mut self, num_table_segments: usize) -> Self {
+        assert!(
+            num_table_segments.is_power_of_two(),
+            "num_table_segments must be a power of two, got {num_table_segments}"
+        );
+        self.housekeeper_config.num_table_segments = num_table_segments;
+        self
+    }
+
     #[cfg(test)]
     pub(crate) fn housekeeper_config(self, conf: HousekeeperConfig) -> Self {
         Self {
@@ -521,6 +554,7 @@ impl<K, V, C> CacheBuilder<K, V, C> {
 #[cfg(test)]
 mod tests {
     use super::CacheBuilder;
+    use crate::{common::iter::ScanningGet, sync::Cache};
 
     use std::time::Duration;
 
@@ -551,6 +585,57 @@ mod tests {
 
         cache.insert('a', "Alice");
         assert_eq!(cache.get(&'a'), Some("Alice"));
+    }
+
+    #[test]
+    fn num_table_segments_defaults_to_64() {
+        assert_eq!(Cache::<u32, u32>::new(100).num_cht_segments(), 64);
+        let built: Cache<u32, u32> = CacheBuilder::new(100).build();
+        assert_eq!(built.num_cht_segments(), 64);
+
+        let opted_in: Cache<u32, u32> = CacheBuilder::new(100).num_table_segments(4096).build();
+        assert_eq!(opted_in.num_cht_segments(), 4096);
+        assert_eq!(Cache::<u32, u32>::new(100).num_cht_segments(), 64);
+    }
+
+    #[test]
+    fn num_table_segments_keeps_one_cache() {
+        const ENTRIES: u32 = 20_000;
+        for num_table_segments in [1, 64, 1024, 4096] {
+            let cache = CacheBuilder::new(ENTRIES.into())
+                .num_table_segments(num_table_segments)
+                .build_with_hasher(std::collections::hash_map::RandomState::new());
+            assert_eq!(cache.policy().num_segments(), 1);
+            assert_eq!(cache.policy().max_capacity(), Some(ENTRIES.into()));
+
+            for i in 0..ENTRIES {
+                cache.insert(i, i);
+            }
+            cache.run_pending_tasks();
+            assert_eq!(cache.entry_count(), ENTRIES.into());
+
+            for i in (0..ENTRIES).step_by(2) {
+                assert_eq!(cache.remove(&i), Some(i));
+            }
+            cache.run_pending_tasks();
+            assert_eq!(cache.entry_count(), u64::from(ENTRIES / 2));
+
+            let mut keys: Vec<_> = cache.iter().map(|(k, _)| *k).collect();
+            keys.sort_unstable();
+            assert!(keys.into_iter().eq((1..ENTRIES).step_by(2)));
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "num_table_segments must be a power of two, got 1000")]
+    fn num_table_segments_rejects_non_power_of_two() {
+        let _ = CacheBuilder::<u32, u32, _>::new(100).num_table_segments(1000);
+    }
+
+    #[test]
+    #[should_panic(expected = "num_table_segments must be a power of two, got 0")]
+    fn num_table_segments_rejects_zero() {
+        let _ = CacheBuilder::<u32, u32, _>::new(100).num_table_segments(0);
     }
 
     #[test]

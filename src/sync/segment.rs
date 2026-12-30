@@ -802,6 +802,18 @@ mod tests {
     }
 
     #[test]
+    fn num_table_segments_applies_to_each_internal_cache() {
+        use crate::common::iter::ScanningGet;
+
+        let cache: SegmentedCache<u32, u32> = SegmentedCache::builder(4)
+            .num_table_segments(256)
+            .build();
+        let segments = &cache.inner.segments;
+        assert_eq!(segments.len(), 4);
+        assert!(segments.iter().all(|s| s.num_cht_segments() == 256));
+    }
+
+    #[test]
     fn basic_single_thread() {
         // The following `Vec`s will hold actual and expected notifications.
         let actual = Arc::new(Mutex::new(Vec::new()));
